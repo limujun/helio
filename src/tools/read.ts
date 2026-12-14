@@ -30,7 +30,8 @@ export function readTool(cwd: string, opts?: ReadToolOptions): Tool {
       },
       required: ["path"],
     },
-    async execute(args) {
+    async execute(args, signal) {
+      if (signal?.aborted) throw new Error("Operation aborted");
       const input = String(args.path ?? "");
       const abs = resolveInside(cwd, input);
 

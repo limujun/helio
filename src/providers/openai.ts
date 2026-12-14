@@ -98,6 +98,7 @@ export function openaiProvider(opts: OpenAIProviderOptions): Provider {
             : {}),
           stream: true,
         }),
+        signal: req.signal,
       });
 
       if (!response.ok || !response.body) {

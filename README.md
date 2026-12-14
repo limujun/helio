@@ -55,6 +55,7 @@ node src/cli.ts --session .helio/session.jsonl --context-window 4000 "继续"
 - **v2** session 持久化 + 分支 ✅
 - **v3** context compaction ✅
 - **v4** 工具层：read / write / edit / bash + 截断落盘 + 路径边界 ✅
+- **v5** 中止：AbortSignal 传到 provider 和工具 ✅
 
 ## v1 的契约
 
@@ -84,6 +85,13 @@ node src/cli.ts --session .helio/session.jsonl --context-window 4000 "继续"
 - 路径边界：一律解析到工作区内，越界（`..` 或绝对路径指向外面）抛错；工具抛的错由 loop 转成 `isError` 的 tool_result
 - 截断：`read` 按行和字节截断并提示范围；`bash` 超长保留头尾，完整输出写到临时文件并把路径告诉模型
 - `bash` 默认 30s 超时；非零退出码和超时都会变成 `isError`
+
+## 中止的契约
+
+- `runAgent`、`provider.stream`、`tool.execute` 接收同一个 `AbortSignal`
+- 四个检查点：请求前（什么都不加）/ 流式中（丢弃不完整的 assistant）/ 工具前（补 isError 结果）/ 工具中（工具自己中断，补结果）
+- 已进入历史的 tool_call 一定配一条 tool_result
+- 中止返回 `{ aborted: true }`，不抛异常；CLI 里 Ctrl-C 触发一次 abort，第二次强退
 
 ## 不做的事
 

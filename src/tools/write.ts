@@ -17,7 +17,8 @@ export function writeTool(cwd: string): Tool {
       },
       required: ["path", "content"],
     },
-    async execute(args) {
+    async execute(args, signal) {
+      if (signal?.aborted) throw new Error("Operation aborted");
       const input = String(args.path ?? "");
       const content = String(args.content ?? "");
       const abs = resolveInside(cwd, input);

@@ -28,7 +28,7 @@ export interface Tool {
   description: string;
   /** JSON Schema。v0 只原样传给模型，不做运行时校验。 */
   parameters: Record<string, unknown>;
-  execute(args: Record<string, unknown>): Promise<string> | string;
+  execute(args: Record<string, unknown>, signal?: AbortSignal): Promise<string> | string;
 }
 
 /** provider 流出来的事件。v0 里 done 表示这一轮流完了。 */
@@ -40,6 +40,8 @@ export type StreamEvent =
 export interface ProviderRequest {
   messages: Message[];
   tools: Tool[];
+  /** 中止信号：发请求和读 SSE 时用 */
+  signal?: AbortSignal;
 }
 
 export interface Provider {
@@ -57,6 +59,8 @@ export interface LoopOptions {
   /** 默认 8 */
   maxSteps?: number;
   onEvent?: (event: LoopEvent) => void;
+  /** 中止信号：abort 之后循环在下一个检查点停下 */
+  signal?: AbortSignal;
 }
 
 export interface LoopResult {
@@ -66,4 +70,6 @@ export interface LoopResult {
   finalText: string;
   /** 调了几次 provider.stream */
   steps: number;
+  /** 是否因为 AbortSignal 提前结束 */
+  aborted?: boolean;
 }

@@ -17,7 +17,8 @@ export function editTool(cwd: string): Tool {
       },
       required: ["path", "oldString", "newString"],
     },
-    async execute(args) {
+    async execute(args, signal) {
+      if (signal?.aborted) throw new Error("Operation aborted");
       const input = String(args.path ?? "");
       const oldString = String(args.oldString ?? "");
       const newString = String(args.newString ?? "");

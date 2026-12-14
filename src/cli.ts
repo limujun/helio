@@ -61,35 +61,64 @@ async function realRun(
   const tools = createTools(process.cwd());
   const userMessage: Message = { role: "user", content: [{ type: "text", text: prompt }] };
 
-  if (!sessionPath) {
-    const result = await runAgent([userMessage], { provider, tools, onEvent: render });
+  // Ctrl-C 一次 = 优雅中止；第二次 = 强退
+  const controller = new AbortController();
+  const onSigint = (): void => {
+    if (!controller.signal.aborted) {
+      process.stderr.write("\n[abort] stopping safely...\n");
+      controller.abort();
+    } else {
+      process.exit(130);
+    }
+  };
+  process.on("SIGINT", onSigint);
+
+  try {
+    if (!sessionPath) {
+      const result = await runAgent([userMessage], {
+        provider,
+        tools,
+        onEvent: render,
+        signal: controller.signal,
+      });
+      if (result.aborted) process.stderr.write("[aborted]\n");
+      console.log(`\n\nfinal: ${result.finalText}`);
+      return;
+    }
+
+    const session = await Session.open(sessionPath);
+
+    // 发新问题之前先看要不要压缩 —— 摘要掉旧历史
+    const compacted = await compactSession(session, {
+      provider,
+      contextWindow,
+      reserveTokens: Math.min(16_384, Math.floor(contextWindow / 8)),
+      keepRecentTokens: Math.min(20_000, Math.floor(contextWindow / 4)),
+    });
+    if (compacted) process.stderr.write("[compaction] older history summarized\n");
+
+    session.append(userMessage);
+    const input = session.messages();
+
+    const result = await runAgent(input, {
+      provider,
+      tools,
+      onEvent: render,
+      signal: controller.signal,
+    });
+
+    // 即便被中止，已经产生的消息也照常落盘（不完整的那一轮在 loop 里已经被丢掉）
+    for (const message of result.messages.slice(input.length)) {
+      session.append(message);
+    }
+    await session.flush();
+
+    if (result.aborted) process.stderr.write("[aborted]\n");
+    process.stderr.write(`\n[session] ${sessionPath}\n`);
     console.log(`\n\nfinal: ${result.finalText}`);
-    return;
+  } finally {
+    process.off("SIGINT", onSigint);
   }
-
-  const session = await Session.open(sessionPath);
-
-  // 发新问题之前先看要不要压缩 —— 摘要掉旧历史
-  const compacted = await compactSession(session, {
-    provider,
-    contextWindow,
-    reserveTokens: Math.min(16_384, Math.floor(contextWindow / 8)),
-    keepRecentTokens: Math.min(20_000, Math.floor(contextWindow / 4)),
-  });
-  if (compacted) process.stderr.write("[compaction] older history summarized\n");
-
-  session.append(userMessage);
-  const input = session.messages();
-
-  const result = await runAgent(input, { provider, tools, onEvent: render });
-
-  for (const message of result.messages.slice(input.length)) {
-    session.append(message);
-  }
-  await session.flush();
-
-  process.stderr.write(`\n[session] ${sessionPath}\n`);
-  console.log(`\n\nfinal: ${result.finalText}`);
 }
 
 async function main(): Promise<void> {

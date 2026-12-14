@@ -37,29 +37,38 @@ export function bashTool(cwd: string, opts?: BashToolOptions): Tool {
       },
       required: ["command"],
     },
-    execute(args) {
+    execute(args, signal) {
       const command = String(args.command ?? "");
       if (command.trim().length === 0) throw new Error("missing argument: command");
+      if (signal?.aborted) throw new Error("Operation aborted");
       const rawTimeout = Number(args.timeoutMs ?? defaultTimeout);
       const limit = Number.isFinite(rawTimeout) && rawTimeout > 0 ? rawTimeout : defaultTimeout;
 
       return new Promise<string>((resolve, reject) => {
         let settled = false;
         let timer: ReturnType<typeof setTimeout> | null = null;
+        let onAbort: (() => void) | null = null;
 
         const finish = (error: Error | null, value?: string): void => {
           if (settled) return;
           settled = true;
           if (timer) clearTimeout(timer);
+          if (onAbort) signal?.removeEventListener("abort", onAbort);
           if (error) reject(error);
           else resolve(value ?? "");
         };
 
-        const child = spawn(command, { shell: true, cwd, env: process.env });
+        const child = spawn(command, { shell: true, cwd, env: process.env, signal });
         timer = setTimeout(() => {
           child.kill("SIGKILL");
           finish(new Error(`command timed out after ${limit}ms: ${command}`));
         }, Math.max(1, limit));
+
+        onAbort = (): void => {
+          child.kill("SIGKILL");
+          finish(new Error("Operation aborted"));
+        };
+        signal?.addEventListener("abort", onAbort, { once: true });
 
         mkdirSync(outputDir, { recursive: true });
         const spillPath = path.join(outputDir, `${Date.now()}-${Math.random().toString(36).slice(2, 8)}.log`);
