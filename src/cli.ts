@@ -3,6 +3,7 @@ import { parseArgs } from "node:util";
 import { runAgent } from "./agent-loop.ts";
 import { scriptedProvider } from "./mock-provider.ts";
 import { openaiProvider } from "./providers/openai.ts";
+import { Session } from "./session.ts";
 import { echoTool, readTool } from "./tools.ts";
 import type { LoopEvent, Message } from "./types.ts";
 
@@ -33,7 +34,12 @@ function render(event: LoopEvent): void {
   }
 }
 
-async function realRun(prompt: string, model: string, baseUrl: string | undefined): Promise<void> {
+async function realRun(
+  prompt: string,
+  model: string,
+  baseUrl: string | undefined,
+  sessionPath: string | undefined,
+): Promise<void> {
   const apiKey = process.env.OPENAI_API_KEY ?? process.env.DEEPSEEK_API_KEY;
   if (!apiKey) {
     console.error("missing api key: set OPENAI_API_KEY (or DEEPSEEK_API_KEY), or pass --mock");
@@ -43,13 +49,24 @@ async function realRun(prompt: string, model: string, baseUrl: string | undefine
 
   const provider = openaiProvider({ model, apiKey, baseUrl });
   const tools = [echoTool, readTool(process.cwd())];
-  const messages: Message[] = [{ role: "user", content: [{ type: "text", text: prompt }] }];
 
-  const result = await runAgent(messages, {
-    provider,
-    tools,
-    onEvent: render,
-  });
+  // 有 --session 就从磁盘续上，没有就开一个新会话
+  const session = sessionPath ? await Session.open(sessionPath) : null;
+  const userMessage: Message = { role: "user", content: [{ type: "text", text: prompt }] };
+  const input: Message[] = [...(session ? session.messages() : []), userMessage];
+
+  if (session) session.append(userMessage);
+
+  const result = await runAgent(input, { provider, tools, onEvent: render });
+
+  if (session) {
+    // 只把这一轮新增的 assistant / tool 消息追加进去（入参已经写过了）
+    for (const message of result.messages.slice(input.length)) {
+      session.append(message);
+    }
+    await session.flush();
+    process.stderr.write(`\n[session] ${sessionPath}\n`);
+  }
 
   console.log(`\n\nfinal: ${result.finalText}`);
 }
@@ -60,6 +77,7 @@ async function main(): Promise<void> {
     options: {
       model: { type: "string", default: process.env.HELIO_MODEL ?? "deepseek-chat" },
       "base-url": { type: "string", default: process.env.HELIO_BASE_URL ?? process.env.OPENAI_BASE_URL },
+      session: { type: "string" },
       mock: { type: "boolean", default: false },
     },
   });
@@ -70,7 +88,7 @@ async function main(): Promise<void> {
     return;
   }
 
-  await realRun(prompt, values.model ?? "deepseek-chat", values["base-url"]);
+  await realRun(prompt, values.model ?? "deepseek-chat", values["base-url"], values.session);
 }
 
 main().catch((err: unknown) => {
