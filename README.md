@@ -10,7 +10,7 @@
 |---|---|
 | `src/types.ts` | 消息、工具、流事件、loop 的全部数据形状，先读这个 |
 | `src/mock-provider.ts` | 按剧本吐事件的假模型，测试用 |
-| `src/agent-loop.ts` | **待实现**，`runAgent` 留给你写 |
+| `src/agent-loop.ts` | 主循环：请求 → 工具 → 再请求，直到模型不再要工具 |
 | `test/agent-loop.test.ts` | 行为契约，先红后绿 |
 | `src/cli.ts` | 一个能跑的最小 demo |
 
@@ -20,8 +20,8 @@
 
 ```bash
 npm install
-npm test        # 现在是红的，这就是你的作业
-npm run demo    # 同上
+npm test        # 行为契约，全绿
+npm run demo    # 带一次工具调用的 demo
 ```
 
 ## v0 的契约
@@ -35,7 +35,7 @@ npm run demo    # 同上
 
 ## 路线图
 
-- **v0** 单轮 tool loop ← 当前
+- **v0** 单轮 tool loop ✅
 - v1 真实 provider（OpenAI 兼容 / Anthropic 兼容）+ 真流式
 - v2 session 持久化 + 分支
 - v3 context compaction
