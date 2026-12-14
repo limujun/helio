@@ -14,7 +14,8 @@
 | `test/agent-loop.test.ts` | 行为契约，先红后绿 |
 | `src/providers/openai.ts` | OpenAI 兼容 provider（SSE 流式 + tool_calls 拼接） |
 | `src/tools.ts` | `echo` 和读文件的 `read_file` |
-| `src/session.ts` | append-only 的 JSONL 会话树（消息 + 分支） |
+| `src/session.ts` | append-only 的 JSONL 会话树（消息 + 分支 + 压缩记录） |
+| `src/compaction.ts` | 上下文压缩：token 阈值、切点、摘要、回填 |
 | `src/cli.ts` | demo：默认 mock，给 prompt 就走真模型 |
 
 ## 快速开始
@@ -33,6 +34,9 @@ node src/cli.ts "读一下 package.json，告诉我这个项目干什么的"
 
 # 带会话持久化：每次跑完把新消息追加到 JSONL，下次接着聊
 node src/cli.ts --session .helio/session.jsonl "继续刚才的话题"
+
+# 带压缩：窗口调小一点就能看到它触发（默认 128000）
+node src/cli.ts --session .helio/session.jsonl --context-window 4000 "继续"
 ```
 
 ## v0 的契约
@@ -49,6 +53,7 @@ node src/cli.ts --session .helio/session.jsonl "继续刚才的话题"
 - **v0** 单轮 tool loop ✅
 - **v1** 真实 provider（OpenAI 兼容）+ 真流式 ✅
 - **v2** session 持久化 + 分支 ✅
+- **v3** context compaction ✅
 - v1 真实 provider（OpenAI 兼容 / Anthropic 兼容）+ 真流式
 - v2 session 持久化 + 分支
 - v3 context compaction
@@ -66,6 +71,14 @@ node src/cli.ts --session .helio/session.jsonl "继续刚才的话题"
 - 它天然是一棵树：`messages()` 从 activeLeaf 往根走，反转后就是当前分支
 - `fork(entryId)` 把 activeLeaf 挪回历史节点，之后的 `append` 就是一条新分支
 - 原文一条不删：分支、回溯都不需要复制历史
+
+## v3 的契约
+
+- 阈值：`估算 token > contextWindow - reserveTokens` 就压
+- 切点从尾部往前累加，够 `keepRecentTokens` 就停，然后前滚到 user 消息 —— 不切开 tool_call / tool_result
+- 摘要调一次 provider（不带 tools），模板化输出 Goal / Constraints / Progress / Key Decisions / Next Steps / Critical Context
+- 压完不是删消息，而是往 session 里追加一条 `{type: "compaction", summary, firstKeptEntryId, tokensBefore}`
+- `session.messages()` 投影成：摘要（合成一条 user 消息）+ 保留区间；原文仍在 JSONL 里
 
 ## 不做的事
 

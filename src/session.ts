@@ -3,11 +3,34 @@ import path from "node:path";
 
 import type { Message } from "./types.ts";
 
-export interface SessionEntry {
+export interface EntryBase {
   id: string;
   parentId: string | null;
   timestamp: number;
+}
+
+export interface MessageEntry extends EntryBase {
+  type: "message";
   message: Message;
+}
+
+/** 压缩不是删消息，而是往日志里追加一条 compaction 记录 */
+export interface CompactionEntry extends EntryBase {
+  type: "compaction";
+  summary: string;
+  /** 保留区间从哪条开始（软引用） */
+  firstKeptEntryId: string;
+  tokensBefore: number;
+}
+
+export type SessionEntry = MessageEntry | CompactionEntry;
+
+export function isMessageEntry(entry: SessionEntry): entry is MessageEntry {
+  return entry.type === "message";
+}
+
+export function isCompactionEntry(entry: SessionEntry): entry is CompactionEntry {
+  return entry.type === "compaction";
 }
 
 /**
@@ -15,7 +38,7 @@ export interface SessionEntry {
  *
  * 「当前分支」= 从 activeLeaf 往根走的那条路径。
  * fork(entryId) 只是把 activeLeaf 挪回去，之后的 append 就从那里长出新分支。
- * 原文一条不删。
+ * 原文一条不删；压缩也只是追加一条 compaction 记录。
  */
 export class Session {
   private entries: SessionEntry[] = [];
@@ -64,12 +87,29 @@ export class Session {
     return this.filePath;
   }
 
-  append(message: Message): SessionEntry {
-    const entry: SessionEntry = {
+  append(message: Message): MessageEntry {
+    const entry: MessageEntry = {
+      type: "message",
       id: `e${++this.seq}`,
       parentId: this.leafId,
       timestamp: Date.now(),
       message,
+    };
+    this.entries.push(entry);
+    this.leafId = entry.id;
+    this.persist(entry);
+    return entry;
+  }
+
+  appendCompaction(input: { summary: string; firstKeptEntryId: string; tokensBefore: number }): CompactionEntry {
+    const entry: CompactionEntry = {
+      type: "compaction",
+      id: `e${++this.seq}`,
+      parentId: this.leafId,
+      timestamp: Date.now(),
+      summary: input.summary,
+      firstKeptEntryId: input.firstKeptEntryId,
+      tokensBefore: input.tokensBefore,
     };
     this.entries.push(entry);
     this.leafId = entry.id;
@@ -85,18 +125,55 @@ export class Session {
     this.leafId = entryId;
   }
 
-  /** 从 leaf 往根走，反转成时间顺序 */
-  messages(leafId: string | null = this.leafId): Message[] {
+  /** 从根到 leaf 的整条链 */
+  chain(leafId: string | null = this.leafId): SessionEntry[] {
     const byId = new Map(this.entries.map((e) => [e.id, e]));
-    const out: Message[] = [];
+    const out: SessionEntry[] = [];
     let cur = leafId;
     while (cur !== null) {
       const entry = byId.get(cur);
       if (!entry) break;
-      out.push(entry.message);
+      out.push(entry);
       cur = entry.parentId;
     }
     return out.reverse();
+  }
+
+  /**
+   * 从日志投影出当前上下文：
+   *   - 没有压缩：整条链上的 message
+   *   - 有压缩：摘要（合成一条 user 消息）+ firstKeptEntryId 之后的消息
+   */
+  messages(leafId: string | null = this.leafId): Message[] {
+    const chain = this.chain(leafId);
+
+    let compactionIdx = -1;
+    for (let i = chain.length - 1; i >= 0; i--) {
+      if (isCompactionEntry(chain[i])) {
+        compactionIdx = i;
+        break;
+      }
+    }
+    if (compactionIdx === -1) {
+      return chain.filter(isMessageEntry).map((e) => e.message);
+    }
+
+    const compaction = chain[compactionIdx] as CompactionEntry;
+    const keptIdx = chain.findIndex((e) => e.id === compaction.firstKeptEntryId);
+    const from = keptIdx !== -1 && keptIdx <= compactionIdx ? keptIdx : compactionIdx + 1;
+
+    const summary: Message = {
+      role: "user",
+      content: [{ type: "text", text: `<summary>\n${compaction.summary}\n</summary>` }],
+    };
+
+    return [
+      summary,
+      ...chain
+        .slice(from)
+        .filter(isMessageEntry)
+        .map((e) => e.message),
+    ];
   }
 
   private persist(entry: SessionEntry): void {
