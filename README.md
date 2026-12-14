@@ -12,7 +12,9 @@
 | `src/mock-provider.ts` | 按剧本吐事件的假模型，测试用 |
 | `src/agent-loop.ts` | 主循环：请求 → 工具 → 再请求，直到模型不再要工具 |
 | `test/agent-loop.test.ts` | 行为契约，先红后绿 |
-| `src/cli.ts` | 一个能跑的最小 demo |
+| `src/providers/openai.ts` | OpenAI 兼容 provider（SSE 流式 + tool_calls 拼接） |
+| `src/tools.ts` | `echo` 和读文件的 `read_file` |
+| `src/cli.ts` | demo：默认 mock，给 prompt 就走真模型 |
 
 ## 快速开始
 
@@ -21,7 +23,12 @@
 ```bash
 npm install
 npm test        # 行为契约，全绿
-npm run demo    # 带一次工具调用的 demo
+npm run demo    # 带一次工具调用的 mock demo
+
+# 真模型（OpenAI 兼容：DeepSeek / Qwen / vLLM / Ollama）
+export OPENAI_API_KEY=sk-...
+# 可选：HELIO_MODEL、HELIO_BASE_URL
+node src/cli.ts "读一下 package.json，告诉我这个项目干什么的"
 ```
 
 ## v0 的契约
@@ -36,9 +43,17 @@ npm run demo    # 带一次工具调用的 demo
 ## 路线图
 
 - **v0** 单轮 tool loop ✅
+- **v1** 真实 provider（OpenAI 兼容）+ 真流式 ✅
 - v1 真实 provider（OpenAI 兼容 / Anthropic 兼容）+ 真流式
 - v2 session 持久化 + 分支
 - v3 context compaction
+
+## v1 的契约
+
+- `openaiProvider` 实现 `Provider`，SSE 来一片吐一片 `text_delta`
+- `tool_call` 的 arguments 是增量切片，攒齐后 parse 成一个完整事件再吐
+- 历史回放：assistant 的 `tool_call` → `tool_calls`，`tool_result` → `role: "tool"`
+- fetch 失败、SSE error、参数非法 JSON 一律抛异常（由 CLI 兜底打印）
 
 ## 不做的事
 
