@@ -4,8 +4,14 @@ import { createServer, type IncomingMessage, type ServerResponse } from "node:ht
 
 import { runAgent } from "../src/agent-loop.ts";
 import { openaiProvider } from "../src/providers/openai.ts";
-import { echoTool } from "../src/tools.ts";
-import type { Message, StreamEvent } from "../src/types.ts";
+import type { Message, StreamEvent, Tool } from "../src/types.ts";
+
+const echoTool: Tool = {
+  name: "echo",
+  description: "Echo back the given text.",
+  parameters: { type: "object", properties: { text: { type: "string" } }, required: ["text"] },
+  execute: (args) => `echo: ${String(args.text ?? "")}`,
+};
 
 function sse(payloads: unknown[]): string {
   return payloads.map((p) => `data: ${typeof p === "string" ? p : JSON.stringify(p)}\n\n`).join("");

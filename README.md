@@ -13,7 +13,7 @@
 | `src/agent-loop.ts` | 主循环：请求 → 工具 → 再请求，直到模型不再要工具 |
 | `test/agent-loop.test.ts` | 行为契约，先红后绿 |
 | `src/providers/openai.ts` | OpenAI 兼容 provider（SSE 流式 + tool_calls 拼接） |
-| `src/tools.ts` | `echo` 和读文件的 `read_file` |
+| `src/tools/` | 内置工具：read / write / edit / bash，截断落盘和路径边界 |
 | `src/session.ts` | append-only 的 JSONL 会话树（消息 + 分支 + 压缩记录） |
 | `src/compaction.ts` | 上下文压缩：token 阈值、切点、摘要、回填 |
 | `src/cli.ts` | demo：默认 mock，给 prompt 就走真模型 |
@@ -54,9 +54,7 @@ node src/cli.ts --session .helio/session.jsonl --context-window 4000 "继续"
 - **v1** 真实 provider（OpenAI 兼容）+ 真流式 ✅
 - **v2** session 持久化 + 分支 ✅
 - **v3** context compaction ✅
-- v1 真实 provider（OpenAI 兼容 / Anthropic 兼容）+ 真流式
-- v2 session 持久化 + 分支
-- v3 context compaction
+- **v4** 工具层：read / write / edit / bash + 截断落盘 + 路径边界 ✅
 
 ## v1 的契约
 
@@ -79,6 +77,13 @@ node src/cli.ts --session .helio/session.jsonl --context-window 4000 "继续"
 - 摘要调一次 provider（不带 tools），模板化输出 Goal / Constraints / Progress / Key Decisions / Next Steps / Critical Context
 - 压完不是删消息，而是往 session 里追加一条 `{type: "compaction", summary, firstKeptEntryId, tokensBefore}`
 - `session.messages()` 投影成：摘要（合成一条 user 消息）+ 保留区间；原文仍在 JSONL 里
+
+## v4 的契约
+
+- 工具：`read`（带行号、offset/limit）、`write`（整文件）、`edit`（唯一匹配，支持 replaceAll）、`bash`（合并 stdout/stderr）
+- 路径边界：一律解析到工作区内，越界（`..` 或绝对路径指向外面）抛错；工具抛的错由 loop 转成 `isError` 的 tool_result
+- 截断：`read` 按行和字节截断并提示范围；`bash` 超长保留头尾，完整输出写到临时文件并把路径告诉模型
+- `bash` 默认 30s 超时；非零退出码和超时都会变成 `isError`
 
 ## 不做的事
 

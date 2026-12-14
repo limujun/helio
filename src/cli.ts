@@ -5,8 +5,16 @@ import { compactSession } from "./compaction.ts";
 import { scriptedProvider } from "./mock-provider.ts";
 import { openaiProvider } from "./providers/openai.ts";
 import { Session } from "./session.ts";
-import { echoTool, readTool } from "./tools.ts";
-import type { LoopEvent, Message } from "./types.ts";
+import { createTools } from "./tools/index.ts";
+import type { LoopEvent, Message, Tool } from "./types.ts";
+
+/** mock demo 用的小工具 */
+const demoEcho: Tool = {
+  name: "echo",
+  description: "Echo back the given text.",
+  parameters: { type: "object", properties: { text: { type: "string" } }, required: ["text"] },
+  execute: (args) => `echo: ${String(args.text ?? "")}`,
+};
 
 /** 原来的离线 demo：不依赖网络 */
 async function mockDemo(): Promise<void> {
@@ -19,7 +27,7 @@ async function mockDemo(): Promise<void> {
     [{ role: "user", content: [{ type: "text", text: "say hi" }] }],
     {
       provider,
-      tools: [echoTool],
+      tools: [demoEcho],
       onEvent: (event) => console.log(JSON.stringify(event)),
     },
   );
@@ -50,7 +58,7 @@ async function realRun(
   }
 
   const provider = openaiProvider({ model, apiKey, baseUrl });
-  const tools = [echoTool, readTool(process.cwd())];
+  const tools = createTools(process.cwd());
   const userMessage: Message = { role: "user", content: [{ type: "text", text: prompt }] };
 
   if (!sessionPath) {
