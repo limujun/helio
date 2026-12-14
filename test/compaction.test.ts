@@ -97,7 +97,7 @@ test("默认走 provider 生成摘要", async () => {
     provider,
     contextWindow: 300,
     reserveTokens: 50,
-    keepRecentTokens: 100,
+    keepRecentTokens: 150,
   });
   assert.equal(ok, true);
   assert.equal(provider.requests.length, 1);
